@@ -66,7 +66,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     headers = {
         "Authorization": f"Bearer {FISH_API_KEY}",
         "Content-Type": "application/json",
-        "model": "s3-pro-free"
+        "model": "speech-1.6"
     }
     payload = {
         "text": text,
