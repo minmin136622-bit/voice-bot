@@ -37,12 +37,17 @@ async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
     headers = {"Authorization": f"Bearer {FISH_API_KEY}"}
     with open(file_path, "rb") as f:
         files = {"voices": f}
-        data = {"title": f"user_{chat_id}", "visibility": "private", "type": "tts"}
-        res = requests.post("https://fish.audio", headers=headers, files=files, data=data)
+        data = {
+            "title": f"user_{chat_id}",
+            "visibility": "private",
+            "type": "tts",
+            "train_mode": "fast"
+        }
+        res = requests.post("https://api.fish.audio/model", headers=headers, files=files, data=data)
     
     os.remove(file_path)
     
-    if res.status_code in:
+    if res.status_code in (200, 201):
         model_id = res.json().get("_id")
         user_voices[chat_id] = model_id
         await update.message.reply_text("✅ Voice Clone အောင်မြင်ပါပြီ!\nအခု ပြောခိုင်းချင်တဲ့ စာသား ပို့ပေးလိုက်ပါဗျ။")
@@ -60,14 +65,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     headers = {
         "Authorization": f"Bearer {FISH_API_KEY}",
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "model": "s3-pro-free"
     }
     payload = {
         "text": text,
         "reference_id": model_id,
         "format": "mp3"
     }
-    res = requests.post("https://fish.audio", headers=headers, json=payload)
+    res = requests.post("https://api.fish.audio/v1/tts", headers=headers, json=payload)
     
     if res.status_code == 200:
         out_file = f"out_{chat_id}.mp3"
@@ -77,7 +83,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_voice(voice=audio)
         os.remove(out_file)
     else:
-        await update.message.reply_text("❌ အသံထုတ်ရာတွင် Error တက်နေပါသည်။ API Key နှင့် Credit ကို ပြန်စစ်ပေးပါ။")
+        await update.message.reply_text(f"❌ အသံထုတ်ရာတွင် Error တက်နေပါသည်: {res.text}")
 
 def main():
     threading.Thread(target=run_flask, daemon=True).start()
