@@ -1,35 +1,83 @@
 import os
-import asyncio
 import threading
+import requests
 from flask import Flask
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
-import edge_tts
 
 app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "Bot is running!"
+    return "Voice Clone Bot is running!"
 
 def run_flask():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("မင်္ဂလာပါဗျ! မြန်မာစာသား ပို့ပေးလိုက်ပါ၊ အသံဖိုင် ပြန်ထုတ်ပေးပါမယ်။")
+FISH_API_KEY = os.environ.get("FISH_API_KEY")
+user_voices = {}
 
-async def text_to_speech(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🎙 Voice Clone Pro Bot မှ ကြိုဆိုပါတယ်!\n\n"
+        "၁။ အရင်ဆုံး ၁၀-၁၅ စက္ကန့်စာ အသံဖိုင် (Voice Note သို့မဟုတ် MP3) ပို့ပေးပါ။\n"
+        "၂။ ပြီးရင် စာသား ပို့လိုက်တာနဲ့ အဲဒီအသံအတိုင်း ပြန်ပြောပေးပါမယ်ဗျ!"
+    )
+
+async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat_id
+    await update.message.reply_text("⏳ အသံကို လေ့လာနေပါတယ် ခဏစောင့်ပါ...")
+    
+    voice_obj = update.message.voice or update.message.audio
+    file = await context.bot.get_file(voice_obj.file_id)
+    file_path = f"sample_{chat_id}.ogg"
+    await file.download_to_drive(file_path)
+    
+    headers = {"Authorization": f"Bearer {FISH_API_KEY}"}
+    with open(file_path, "rb") as f:
+        files = {"voices": f}
+        data = {"title": f"user_{chat_id}", "visibility": "private", "type": "tts"}
+        res = requests.post("https://fish.audio", headers=headers, files=files, data=data)
+    
+    os.remove(file_path)
+    
+    if res.status_code in:
+        model_id = res.json().get("_id")
+        user_voices[chat_id] = model_id
+        await update.message.reply_text("✅ Voice Clone အောင်မြင်ပါပြီ!\nအခု ပြောခိုင်းချင်တဲ့ စာသား ပို့ပေးလိုက်ပါဗျ။")
+    else:
+        await update.message.reply_text(f"❌ အသံသွင်းရာတွင် အမှားရှိနေပါသည်: {res.text}")
+
+async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat_id
+    if chat_id not in user_voices:
+        await update.message.reply_text("⚠️ အရင်ဆုံး အသံဖိုင် (Voice Note / Audio) တစ်ခု အရင်ပို့ပေးပါဗျ။")
+        return
+
     text = update.message.text
-    output_file = f"voice_{update.message.chat_id}.mp3"
+    model_id = user_voices[chat_id]
     
-    communicate = edge_tts.Communicate(text, "my-MM-NilarNeural")
-    await communicate.save(output_file)
+    headers = {
+        "Authorization": f"Bearer {FISH_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "text": text,
+        "reference_id": model_id,
+        "format": "mp3"
+    }
+    res = requests.post("https://fish.audio", headers=headers, json=payload)
     
-    with open(output_file, "rb") as audio:
-        await update.message.reply_voice(voice=audio)
-    
-    os.remove(output_file)
+    if res.status_code == 200:
+        out_file = f"out_{chat_id}.mp3"
+        with open(out_file, "wb") as f:
+            f.write(res.content)
+        with open(out_file, "rb") as audio:
+            await update.message.reply_voice(voice=audio)
+        os.remove(out_file)
+    else:
+        await update.message.reply_text("❌ အသံထုတ်ရာတွင် Error တက်နေပါသည်။ API Key နှင့် Credit ကို ပြန်စစ်ပေးပါ။")
 
 def main():
     threading.Thread(target=run_flask, daemon=True).start()
@@ -37,7 +85,8 @@ def main():
     application = Application.builder().token(token).build()
     
     application.add_handler(CommandHandler("start", start))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_to_speech))
+    application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     
     application.run_polling()
 
